@@ -1,6 +1,84 @@
+server:
+  port: ${SERVER_PORT:8089}
+  shutdown: graceful
+
 spring:
   application:
     name: aionn-recommendation-service
+  config:
+    import:
+      - classpath:application-recommendation.yml
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_LOCAL_PORT:5432}/${POSTGRES_DB:aionn_recommendation}
+    username: ${POSTGRES_USER:postgres}
+    password: ${POSTGRES_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_LOCAL_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    locations: classpath:db,classpath:db-demo
+    out-of-order: true
+  task:
+    scheduling:
+      pool:
+        size: ${SCHEDULER_POOL_SIZE:4}
 
-server:
-  port: 8080
+eureka:
+  client:
+    enabled: ${EUREKA_CLIENT_ENABLED:true}
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+aionn:
+  web:
+    default-locale: ${AIONN_WEB_DEFAULT_LOCALE:vi}
+  shared:
+    cache:
+      two-tier:
+        enabled: ${AIONN_CACHE_TWO_TIER_ENABLED:true}
+        origin: ${AIONN_CACHE_ORIGIN:}
+  outbox:
+    poll-delay-ms: ${AIONN_OUTBOX_POLL_DELAY_MS:1000}
+    batch-size: ${AIONN_OUTBOX_BATCH_SIZE:50}
+    max-attempts: ${AIONN_OUTBOX_MAX_ATTEMPTS:10}
+    lease-duration-seconds: ${AIONN_OUTBOX_LEASE_DURATION_SECONDS:300}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  tracing:
+    sampling:
+      probability: ${OTEL_TRACES_SAMPLER_PROBABILITY:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+
+logging:
+  level:
+    "[com.aionn]": ${LOG_LEVEL:INFO}
