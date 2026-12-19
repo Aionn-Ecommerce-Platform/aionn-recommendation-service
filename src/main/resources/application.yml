@@ -30,7 +30,7 @@ spring:
         dialect: org.hibernate.dialect.PostgreSQLDialect
   flyway:
     enabled: ${FLYWAY_ENABLED:true}
-    locations: classpath:db,classpath:db-demo
+    locations: ${FLYWAY_LOCATIONS:classpath:db}
     out-of-order: true
   task:
     scheduling:
