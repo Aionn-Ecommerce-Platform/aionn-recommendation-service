@@ -34,12 +34,12 @@ Service map:
 - **Interaction ingestion:** converts catalog views/searches/wishlist adds, cart additions, order placements, and payments into weighted interactions with exponential half-life decay (view `1.0`/14 days, search `0.5`/7 days, wishlist `2.5`/30 days, cart `4.0`/30 days, order placed `4.0`/60 days, purchase `6.0`/180 days by default).
 - **Home feed:** `/home` returns a personalised feed for authenticated callers and trending results for anonymous callers (optional authentication).
 - **Similar products:** `/products/{productId}/similar` ranks on item co-occurrence/similarity with content/popularity fallbacks.
-- **Also bought:** `/products/{productId}/also-bought` returns frequently co-purchased products.
+- **Also bought:** `/products/{productId}/also-bought` returns recommendations ranked from co-interaction similarity (using both `CART_ADD` and `PURCHASE` signals) and falls back to category or popularity candidates when collaborative candidates are absent; treat results as recommendations, not confirmed frequent co-purchases.
 - **Cart suggestions:** `/cart/suggestions?skuIds=...` returns complementary products for the authenticated user's current cart.
 - **Hybrid ranking:** combines collaborative, content, and popularity signals with category affinity, brand affinity, and price fit; candidate over-fetching and max candidate caps bound query cost; cold-start switches from content-only to full hybrid when interaction history is sparse.
 - **Offline refresh jobs:** rebuild user profiles, item similarity, and popularity snapshots; prune interactions beyond retention; maintain job metrics; serving results are cached in the two-tier cache.
 - **Privacy deletion:** on `AccountDeletedIntegrationEvent`, records the user in `recommendation_erased_users`, erases interactions/profile data, and prevents future ingestion for that user.
-- **Flash-sale and availability awareness:** serving respects availability from inventory and limits the flash-sale share of results (`RECOMMENDATION_SERVING_MAX_FLASH_SALE_SHARE`, default `0.40`).
+- **Flash-sale and availability awareness:** serving filters using inventory availability when available; if the inventory query throws, `InventoryStockAvailabilityAdapter` fails open and treats every requested SKU as available, so recommendations are not a stock guarantee. `RECOMMENDATION_SERVING_MAX_FLASH_SALE_SHARE` (default `0.40`) caps the flash-sale share of the hydrated candidate slate before availability filtering, so returned results can exceed that share if non-sale items are filtered out.
 
 ## API surface
 
@@ -49,7 +49,7 @@ All REST responses use the shared `ApiResponse<T>` envelope. `/home`, `/similar`
 | --- | --- |
 | `GET /api/v1/recommendations/home` | Personalised home feed (anonymous callers receive trending). |
 | `GET /api/v1/recommendations/products/{productId}/similar` | Similar products to a given product. |
-| `GET /api/v1/recommendations/products/{productId}/also-bought` | Products frequently bought together with a given product. |
+| `GET /api/v1/recommendations/products/{productId}/also-bought` | Recommendations from co-interaction similarity (`CART_ADD` + `PURCHASE`), with category/popularity fallback when collaborative candidates are absent. |
 | `GET /api/v1/recommendations/cart/suggestions` | Cart complement suggestions (authenticated, requires `skuIds`). |
 
 All endpoints accept `limit` (default `10`, min `1`, max `50`).
@@ -97,23 +97,31 @@ Secrets are supplied through environment variables (local `envs/recommendation.e
 
 ## Development
 
-Requires Java 21. Tests use JUnit 5, Spring slices, Testcontainers for the full Spring context smoke test, and shared test support.
+Requires Java 21 and a working Docker-compatible container runtime (`ServiceContextSmokeTest` starts PostgreSQL and Redis with Testcontainers). Tests use JUnit 5, Spring slices, Testcontainers for the full Spring context smoke test, and shared test support. The build resolves `com.aionn.platform:shared-*` artifacts from GitHub Packages or `mavenLocal`; set `GITHUB_ACTOR` and `GITHUB_TOKEN` (or Gradle properties `gpr.user`/`gpr.key`) before building a clean checkout, or install the shared artifacts to `mavenLocal`.
 
 ```bash
+chmod +x ./gradlew
 ./gradlew test
 ./gradlew bootRun
 ./gradlew bootJar
 ```
 
-Build and run the container image (the Dockerfile copies the already-built boot jar):
+Build and run the container image (the Dockerfile copies the already-built boot jar). The example joins the workspace Compose network `aionn_default` (project name `aionn`) so `postgres-recommendation`, `redis`, `kafka`, `aionn-discovery`, and other service names resolve; start the Compose dependencies first and set the placeholder values locally:
 
 ```bash
+chmod +x ./gradlew
+export POSTGRES_PASSWORD='change-me'
+export REDIS_PASSWORD='redis'
 ./gradlew bootJar
 docker build -t aionn-recommendation-service .
-docker run --rm -p 8089:8089 \
+docker run --rm -p 8089:8089 --network aionn_default \
   -e POSTGRES_HOST=postgres-recommendation \
   -e POSTGRES_USER=aionn_recommendation_app \
-  -e POSTGRES_PASSWORD=<secret> \
+  -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
+  -e REDIS_HOST=redis \
+  -e REDIS_PASSWORD="$REDIS_PASSWORD" \
+  -e EUREKA_URL=http://aionn-discovery:8761/eureka/ \
+  -e SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092 \
   aionn-recommendation-service
 ```
 
